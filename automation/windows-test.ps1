@@ -1,5 +1,6 @@
 $ErrorActionPreference = 'Stop'
-$null=[scriptblock]::Create((Get-Content "$PSScriptRoot\Install.ps1" -Raw))
+& "$PSScriptRoot\Install.ps1" -CheckNode
+if ($LASTEXITCODE) { throw "Node preflight failed" }
 $dir=Join-Path $env:RUNNER_TEMP 'test publisher'
 New-Item -ItemType Directory -Force $dir | Out-Null
 Set-Location $dir

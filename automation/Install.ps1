@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Run as the user who signed the original APKs.
 [CmdletBinding()]
-param([switch]$Check,[switch]$Remove)
+param([switch]$Check,[switch]$Remove,[switch]$CheckNode)
 $ErrorActionPreference = 'Stop'
 $task = 'HelloMeAndroid-Publisher'
 $root = Join-Path $env:LOCALAPPDATA 'HelloMeAndroid-Publisher'
@@ -19,15 +19,23 @@ if ($Check) {
     return
 }
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Windows is required.' }
-$node = (Get-Command node.exe -CommandType Application).Source
-if ([int](& $node -p 'process.versions.node.split(".")[0]') -lt 22) { throw 'Install Node 22 or later.' }
+$node = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+if (!$node) { throw 'Node.js was not found on PATH. Install Node 22 or later.' }
+$nodeVersion = & $node --version
+if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v([0-9]+)\.[0-9]+\.[0-9]+(?:[-+].*)?$') {
+    throw "Cannot read the Node.js version from $node."
+}
+if ([int]$Matches[1] -lt 22) { throw "Found Node.js $nodeVersion. Install Node 22 or later." }
+Write-Host "Node.js $nodeVersion verified."
+if ($CheckNode) { return }
 if (!(Get-Command gh.exe -ErrorAction SilentlyContinue)) {
     Write-Host 'Installing the official GitHub CLI with Windows Package Manager.'
     winget install --id GitHub.cli --exact --source winget
     $env:Path += ";$env:ProgramFiles\GitHub CLI"
 }
-$gh = (Get-Command gh.exe -CommandType Application).Source
-& $gh auth status --hostname github.com *> $null
+$gh = (Get-Command gh.exe -CommandType Application | Select-Object -First 1).Source
+# The CLI may write normal status to stderr in Windows PowerShell.
+& $gh auth status --hostname github.com
 if ($LASTEXITCODE) {
     & $gh auth login --hostname github.com --web --git-protocol https
     if ($LASTEXITCODE) { throw 'Complete GitHub CLI sign-in first.' }
