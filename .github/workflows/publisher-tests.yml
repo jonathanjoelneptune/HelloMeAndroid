@@ -1,0 +1,22 @@
+name: Windows publisher tests
+on:
+  push:
+    branches: [main]
+    paths: ['automation/**', '.github/workflows/publisher-tests.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout: automation
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - shell: powershell
+        run: .\automation\windows-test.ps1
