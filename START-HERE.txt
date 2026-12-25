@@ -1,0 +1,51 @@
+﻿# Hello, me. for Android 0.04
+
+Fictional testing only. This preview is based on the mobile 0.70.2 branch. It includes the participant interface, draft content, local companion and vault. It has no network permission, remote model, PC sync or analytics. Settings opens GitHub in an external browser. There is no background update check.
+
+## Windows signing kit
+
+1. Install Android Studio with the Android SDK. In SDK Manager → SDK Tools → Show Package Details, select Android SDK Build-Tools 35.0.0 and apply. Default Android Studio and SDK locations are detected. For custom locations, put JDK 17+ on PATH and set ANDROID_HOME to the SDK directory.
+2. Extract the entire kit. Review the two scripts. On Windows, right-click the downloaded ZIP and select Properties → Unblock before extraction if Windows marks it as downloaded. Open PowerShell in the extracted folder containing Prepare-HelloMe.ps1. If local script execution is disabled, use the process-only RemoteSigned setting below on a personal PC where permitted.
+3. For the first install only, run the commands below. Choose a unique strong password when keytool prompts. Enter the same password again when signing each APK. Password entry is hidden.
+
+~~~powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+.\Prepare-HelloMe.ps1 -FirstBuild
+~~~
+
+The script checks the input file hashes, package ID and APK signatures. It creates a PKCS12 keystore under your Windows profile and checks both output fingerprints and build numbers. Use the signed-... directory it prints. Never install the disposable APKs in input. If you have already created the key, omit -FirstBuild. Do not replace the key on a password error.
+
+Back up $HOME\.hello-me\preview.p12 and preview.sha256 to a private encrypted location independent of this PC. Save the password separately in a password manager. Do not send the signing key or password to anyone. These secure app updates. The vault recovery code is different and opens journal data.
+
+## Phone checks
+
+Use a test phone or a separate Android user. If you installed the original disposable preview, Android will reject the new signer. Only remove that preview if all its contents are disposable. Do not uninstall or clear storage on a vault you need.
+
+1. Transfer only the two signed APKs. Open First.apk through My Files. Allow installation for that source if prompted. Enable airplane mode and launch. Check the companion and select Skip for now.
+2. Open Settings → Create or recover preview vault. Create a fictional space. Save both credentials separately and keep the recovery code private. Android saves these credential files in readable form. Keep them away from the backup file.
+3. Write and save a journal entry with a distinctive fictional phrase. Start a second unsaved edit. Test keyboard dismissal, Android Back and canceling the discard prompt. Check portrait, landscape and folding while typing. Look for covered fields, lost text, clipped buttons and sideways scrolling.
+4. In Settings export an encrypted backup to a local file. Verify encrypted backup should report a match. Cancel the picker once. Choose a credential file instead of a backup and confirm rejection. Save another fictional entry. Verify the older backup again. It should report a difference. Merge it twice. Check for duplicates and confirm the newer entry remains.
+5. Lock the vault, close the app and reopen. A wrong recovery code must fail. Use the correct code and verify both entries. Leave the app in Recents and check that the preview is obscured. Returning from the background alone does not lock the vault. Use Lock private space when done.
+6. Open signed Update.apk without uninstalling. Android should offer an update. Confirm the higher build under Settings and unlock. Both entries, preferences and companion should remain. Revoke the install permission for the file manager afterward.
+7. On a separate clean Android device or profile, install Update.apk and choose Restore a backup. Enter the recovery code before selecting the backup JSON. Only entries included at export should appear. Do not clear the original phone for this test.
+
+Report the build number, Android and One UI versions, folded or unfolded, and first failed step. Never send credentials, an actual backup or private entries.
+
+## Later GitHub updates
+
+Use the GitHub CLI with a signed-in account that can access the private repository. From the same kit folder run the following after reviewing a successful build. Only add -Publish if you mean to create the latest private GitHub Release. It asks for a second confirmation and uploads only the signed update. The private repository must be accessible to the account in the phone browser.
+
+~~~powershell
+gh auth login
+.\Prepare-HelloMe.ps1 -FromGitHub
+~~~
+
+To sign and publish in one run, use .\Prepare-HelloMe.ps1 -FromGitHub -Publish. Confirm that the build number exceeds the currently installed one. The workflow numbers each pair consecutively. Check the commit and certificate before distribution. GitHub Actions keeps the input files for seven days. Only publish from a successful trusted run. On the phone use Settings → Check GitHub releases, compare build numbers, download Update.apk and open it. No repository token is stored in the APK.
+
+## Engineering notes
+
+Build from a full checkout on Linux with Node 24, JDK 17+, zip, SDK platform 35 and build-tools 35.0.0. Run node --test android/test.mjs and bash android/build.sh 1. Without a supplied HELLO_KEYSTORE and HELLO_PASSWORD it uses a disposable signer. The preview package remains com.neptune.hellome.preview. Preserve this ID, signing identity and the HTTPS asset origin across updates.
+
+Android Back delegates to the current page, retaining unsaved-change guards. The activity handles window size changes and keyboard insets. Native document transfers use a message port targeted to the bundled origin, user-selected local content URIs and a 25 MB limit. No general JavaScript bridge, persistent URI grants, readable journal export or extended browser unlock. Vault data uses the existing encrypted event format in IndexedDB. Backup validation checks event authentication and graph consistency. Verify compares the selected snapshot with the phone. It cannot establish that an older valid backup includes later edits on another device.
+
+PC integration remains separate. Keep model and preview ports on loopback. Use a private authenticated gateway with per-device revocation and explicit per-turn disclosure. Never queue sensitive turns, log prompts or silently switch providers. Encrypted synchronization needs separate opt-in and conflict tests.
