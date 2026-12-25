@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Run as the user who signed the original APKs.
 [CmdletBinding()]
-param([switch]$Check,[switch]$Remove,[switch]$CheckNode,[switch]$RepairTask)
+param([switch]$Check,[switch]$Remove,[switch]$CheckNode,[switch]$RepairTask,[switch]$UseMain)
 $ErrorActionPreference = 'Stop'
 $task = 'HelloMeAndroid-Publisher'
 $root = Join-Path $env:LOCALAPPDATA 'HelloMeAndroid-Publisher'
@@ -29,6 +29,23 @@ if ([int]$Matches[1] -lt 22) { throw "Found Node.js $nodeVersion. Install Node 2
 Write-Host "Node.js $nodeVersion verified."
 if ($CheckNode) { return }
  . "$PSScriptRoot\TaskAction.ps1"
+if ($UseMain) {
+    $existing = Get-ScheduledTask -TaskName $task -ErrorAction Stop
+    if ($existing.State -eq 'Running') { throw 'Wait for publication to finish and retry.' }
+    foreach ($name in 'config.json','password.xml','release.mjs') {
+        if (!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) { throw 'Existing publisher required.' }
+    }
+    $next = Join-Path $root 'main-preflight.mjs'
+    Copy-Item -LiteralPath "$PSScriptRoot\release.mjs" -Destination $next -Force
+    try {
+        & $node $next --check
+        if ($LASTEXITCODE) { throw 'Main build preflight failed. Current publisher retained.' }
+        [System.IO.File]::Replace($next, (Join-Path $root 'release.mjs'), (Join-Path $root 'previous.mjs'))
+    } finally { Remove-Item -LiteralPath $next -ErrorAction SilentlyContinue }
+    Write-Host 'Publisher now tracks main. Existing key and schedule kept.'
+    Start-ScheduledTask -TaskName $task
+    return
+}
 if ($RepairTask) {
     $existing = Get-ScheduledTask -TaskName $task -ErrorAction Stop
     if ($existing.State -eq 'Running') { throw 'Wait for the publisher to finish, then retry.' }

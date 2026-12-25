@@ -8,8 +8,8 @@ import {fileURLToPath} from 'node:url';
 
 const here=dirname(fileURLToPath(import.meta.url));
 const source='jonathanjoelneptune/hello-me', target='jonathanjoelneptune/HelloMeAndroid';
-const workflow=468220401, branch='android/offline-preview', sourceId=1509229905;
-const definition='73ebbac9e29576bc0c8b3d0bbd87a598f6dd3804';
+const workflow=468220401, branch='main', sourceId=1509229905;
+const definition='2ad47e84c90c6b892acb17ed424f8588afa72bc3';
 const digest=data=>createHash('sha256').update(data).digest('hex');
 const check=(value,message)=>{if(!value)throw Error(message)};
 const safeNumber=x=>Number.isSafeInteger(x)&&x>0;
@@ -79,18 +79,29 @@ export function isNew(code,latest,previous){
 export function publish({api,gh,config,root,ps,password,checkOnly=false}){
   const remote=api('repos/'+target);
   check(remote.full_name===target&&remote.id===1511683132&&remote.permissions?.push,'Wrong distribution repository or missing write access');
-  const runs=api('repos/'+source+'/actions/workflows/'+workflow+'/runs?branch=android%2Foffline-preview&event=push&status=success&per_page=20').workflow_runs;
-  const run=runs.sort((a,b)=>b.run_number-a.run_number)[0];
+  const newest=()=>api('repos/'+source+'/actions/workflows/'+workflow+'/runs?branch='+branch+'&event=push&per_page=20')
+      .workflow_runs.sort((a,b)=>b.run_number-a.run_number)[0];
+  const run=newest();
+  check(run,'No main Android workflow found');
+  if(run.status!=='completed'){
+    check(!checkOnly,'Wait for the latest main Android build to finish');
+    return 'Waiting for main build '+(run.run_number*2);
+  }
+  const stillCurrent=()=>{
+    const latest=newest();
+    check(validateRun(latest)===code && latest.id===run.id && latest.head_sha===run.head_sha,
+      'A newer main build started. Waiting for the next poll.');
+  };
   const code=validateRun(run);
   const state=join(root,'published.json');
   const old=existsSync(state)?JSON.parse(read(state)):{build:0};
   const releases=api('repos/'+target+'/releases?per_page=100');
   const published=releases.filter(x=>!x.draft&&!x.prerelease);
   const latest=Math.max(0,...published.map(x=>Number(/^android-build-(\d+)$/.exec(x.tag_name)?.[1]??0)));
-  if(!isNew(code,latest,old.build))return 'Up to date. Latest successful source build '+code;
+  check(api('repos/'+source+'/contents/'+run.path+'?ref='+run.head_sha).sha===definition,'Workflow changed. Review before signing');
+  if(!isNew(code,latest,old.build))return 'Up to date. Latest main build '+code;
   const tag='android-build-'+code;
   check(!releases.some(r=>r.tag_name===tag),'Existing draft or incomplete release. Review it before retrying');
-  check(api('repos/'+source+'/contents/'+run.path+'?ref='+run.head_sha).sha===definition,'Workflow changed. Review before signing');
   const assets=api('repos/'+source+'/actions/runs/'+run.id+'/artifacts').artifacts.filter(a=>a.name==='Hello-me-disposable-preview');
   check(assets.length===1,'Expected one build archive. Trigger a new build if it expired');
   const artifact=assets[0];validateArtifact(artifact,run);
@@ -103,6 +114,7 @@ export function publish({api,gh,config,root,ps,password,checkOnly=false}){
     check(bytes.length===artifact.size_in_bytes&&'sha256:'+digest(bytes)===artifact.digest,'Archive digest mismatch');
     const zip=join(temp,'source.zip'),apk=join(temp,'Update.apk'),out=join(temp,'Hello-me.apk');
     writeFileSync(zip,bytes);extract(ps,zip,apk);
+    stillCurrent();
     const version=sign(config,apk,out,code,pin,password);
     const hash=digest(readFileSync(out));
     const notes=join(temp,'release.md');
@@ -110,6 +122,7 @@ export function publish({api,gh,config,root,ps,password,checkOnly=false}){
       'Android preview for fictional data. Export and verify an encrypted backup first. If Android reports a conflicting signature, stop.',
       'Build '+code+' | Version '+version,'APK SHA-256: '+hash,'Signing certificate SHA-256: '+pin].join('\n\n'));
     // Upload to a draft. Never overwrite a published release or silently replace an asset.
+    stillCurrent();
     gh(['release','create',tag,out,'--repo',target,'--draft','--target','main','--title','Hello, me. Android build '+code,'--notes-file',notes]);
     const draft=api('repos/'+target+'/releases?per_page=100').find(r=>r.tag_name===tag);
     const asset=draft?.assets?.[0];

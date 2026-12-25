@@ -12,6 +12,12 @@ Read the preflight message. Type ENABLE only if recurring automatic publication 
 
 The password is stored in password.xml protected by Windows DPAPI for this Windows account and machine. Processes running as this user can still access it. Keep this Windows account secure. No keystore, password, machine credentials or GitHub token is included in the APK. Back up the original preview.p12 and preview.sha256 offline and store the password separately.
 
+## Switch an existing publisher to main
+
+From the distribution checkout run `git pull --ff-only`, then `.\automation\Install.ps1 -UseMain`. The command checks the latest Android run, replaces only the local publisher script and starts the existing scheduled task. It keeps the signing key, stored password and schedule. If the build is still running, retry after it finishes.
+
+The private source repository now builds the same participant files on main for web and Android. The newest matching push must have passed. A running or failed build blocks older releases. The publisher checks again before signing and uploading. The previous publisher remains in the local publisher folder as previous.mjs.
+
 ## Trust and recovery
 
 Anyone able to change the trusted Android source branch can influence what this PC signs. Restrict write access and review changes to that branch. The publisher accepts only passing push builds from the configured repository, branch and workflow. It pins the workflow file digest, checks the artifact identity and SHA-256, verifies the input signature and package, enforces increasing build numbers and checks the final signing certificate. It uploads only Hello-me.apk to a draft release and verifies the uploaded digest before making the release latest. The publisher never publishes a keystore or deletes local vaults.
