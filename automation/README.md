@@ -28,3 +28,7 @@ Check shows the last status. Remove unregisters the task and deletes its encrypt
 ~~~powershell
 Start-ScheduledTask -TaskName HelloMeAndroid-Publisher
 ~~~
+
+## Interrupted windows
+
+For an existing direct Node task that exits with 0xC000013A, run .\Install.ps1 -RepairTask when the task is idle. This switches the existing job to a hidden Windows PowerShell launcher and adds two one-minute retries. It preserves the triggers, local signing credential and keystore. It does not start a publication. A healthy scheduled run ends with LastTaskResult 0 and updates status.txt.

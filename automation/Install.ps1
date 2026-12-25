@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Run as the user who signed the original APKs.
 [CmdletBinding()]
-param([switch]$Check,[switch]$Remove,[switch]$CheckNode)
+param([switch]$Check,[switch]$Remove,[switch]$CheckNode,[switch]$RepairTask)
 $ErrorActionPreference = 'Stop'
 $task = 'HelloMeAndroid-Publisher'
 $root = Join-Path $env:LOCALAPPDATA 'HelloMeAndroid-Publisher'
@@ -28,6 +28,19 @@ if ($LASTEXITCODE -ne 0 -or $nodeVersion -notmatch '^v([0-9]+)\.[0-9]+\.[0-9]+(?
 if ([int]$Matches[1] -lt 22) { throw "Found Node.js $nodeVersion. Install Node 22 or later." }
 Write-Host "Node.js $nodeVersion verified."
 if ($CheckNode) { return }
+ . "$PSScriptRoot\TaskAction.ps1"
+if ($RepairTask) {
+    $existing = Get-ScheduledTask -TaskName $task -ErrorAction Stop
+    if ($existing.State -eq 'Running') { throw 'Wait for the publisher to finish, then retry.' }
+    if (!(Test-Path "$root\password.xml") -or !(Test-Path "$root\release.mjs")) { throw 'Run the initial installation first.' }
+    $settings=$existing.Settings
+    $settings.RestartCount=2
+    $settings.RestartInterval='PT1M'
+    Set-ScheduledTask -TaskName $task -Action (New-HelloPublisherAction -Root $root) -Settings $settings | Out-Null
+    Write-Host 'Updated the launcher and retry policy. Existing signing key, password and triggers kept.'
+    Get-ScheduledTaskInfo -TaskName $task | Select-Object LastRunTime,LastTaskResult,NextRunTime
+    return
+}
 if (!(Get-Command gh.exe -ErrorAction SilentlyContinue)) {
     Write-Host 'Installing the official GitHub CLI with Windows Package Manager.'
     winget install --id GitHub.cli --exact --source winget
@@ -73,8 +86,8 @@ $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $login=New-ScheduledTaskTrigger -AtLogOn -User $user
 $interval=New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(15)) -RepetitionInterval (New-TimeSpan -Minutes 15)
-$settings=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
-$action=New-ScheduledTaskAction -Execute $node -Argument ('"'+$root+'\release.mjs"') -WorkingDirectory $root
+$settings=New-ScheduledTaskSettingsSet -RestartCount 2 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+$action=New-HelloPublisherAction -Root $root
 Register-ScheduledTask -TaskName $task -Action $action -Trigger @($login,$interval) -Settings $settings -Principal $principal -Force | Out-Null
 & $node "$root\release.mjs"
 if ($LASTEXITCODE) { throw "First publish failed. Check $root\status.txt. The task will retry." }
