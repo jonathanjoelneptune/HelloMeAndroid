@@ -54,19 +54,13 @@ Write-Host 'If the distribution repository is public, anyone can download each A
 if ((Read-Host 'Type ENABLE to authorize recurring publication') -cne 'ENABLE') { throw 'Canceled.' }
 $secure=Read-Host 'Existing Hello, me. keystore password' -AsSecureString
 $credential=[pscredential]::new('hello',$secure)
-# Verify the existing key without ever passing a password on the command line.
-$keytool=Join-Path (Split-Path $java) 'keytool.exe'
-$oldEncoding=$OutputEncoding
-try {
-    $OutputEncoding=[Text.UTF8Encoding]::new($false)
-    $report=$credential.GetNetworkCredential().Password | & $keytool -exportcert -rfc -keystore $key -alias hello
-    if ($LASTEXITCODE -or (($report -join '') -notmatch '-----BEGIN CERTIFICATE-----([a-zA-Z0-9+/=\s]+)-----END CERTIFICATE-----')) { throw 'Cannot open signing certificate. Check your keystore password.' }
-    $der=[Convert]::FromBase64String($Matches[1])
-    $fingerprint=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($der)).Replace('-','')
-    if ($fingerprint -ne $expected) { throw 'Unexpected signing certificate. Nothing saved.' }
-} finally { $OutputEncoding=$oldEncoding }
-$credential | Export-Clixml -LiteralPath "$root\password.xml" -Force
+$credential | Export-Clixml -LiteralPath "$root\pending.xml" -Force
 $secure.Dispose()
+try {
+    & $node "$root\release.mjs" --verify-key
+    if ($LASTEXITCODE) { throw 'Check the existing password and signing fingerprint. The task was not changed.' }
+    Move-Item -LiteralPath "$root\pending.xml" -Destination "$root\password.xml" -Force
+} finally { Remove-Item "$root\pending.xml" -ErrorAction SilentlyContinue }
 $user=[Security.Principal.WindowsIdentity]::GetCurrent().Name
 $principal=New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
 $login=New-ScheduledTaskTrigger -AtLogOn -User $user

@@ -122,9 +122,15 @@ export function publish({api,gh,config,root,ps,password,checkOnly=false}){
     return 'Published build '+code+' to '+target+' ('+remote.visibility+')';
   }finally{rmSync(temp,{recursive:true,force:true})}
 }
-export function readPassword(ps,root){return exec(ps,['-NoProfile','-NonInteractive','-Command',`
+export function verifyKey(config,secret){
+  try{
+    const der=exec(join(dirname(config.java),'keytool.exe'),['-exportcert','-keystore',config.key,'-alias','hello'],secret);
+    check(digest(der)===read(config.pin).toLowerCase(),'Wrong signing identity');
+  }finally{secret.fill(0)}
+}
+export function readPassword(ps,root,file='password.xml'){return exec(ps,['-NoProfile','-NonInteractive','-Command',`
     $ErrorActionPreference='Stop'
-    $c=Import-Clixml -LiteralPath '${join(root,'password.xml').replaceAll("'","''")}'
+    $c=Import-Clixml -LiteralPath '${join(root,file).replaceAll("'","''")}'
     [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
     [Console]::WriteLine($c.GetNetworkCredential().Password)`]);
 }
@@ -137,6 +143,10 @@ if(process.argv[1]&&resolve(process.argv[1]).toLowerCase()===fileURLToPath(impor
   const api=path=>JSON.parse(gh(['api',path]).toString());
   const password=()=>readPassword(ps,root);
   try{
+    if(process.argv.includes('--verify-key')){
+      verifyKey(config,readPassword(ps,root,'pending.xml'));
+      console.log('Verified signing credential and certificate');process.exit(0);
+    }
     const message=publish({api,gh,config,root,ps,password,checkOnly:process.argv.includes('--check')});
     writeFileSync(join(root,'status.txt'),new Date().toISOString()+' '+message+'\n');console.log(message);
   }catch(e){

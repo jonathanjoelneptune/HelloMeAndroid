@@ -26,11 +26,8 @@ java -jar "$tools\lib\apksigner.jar" sign --ks build.p12 --ks-pass env:TESTPASSW
 if ($LASTEXITCODE) {throw 'Disposable signature failed'}
 Compress-Archive -Path Update.apk -DestinationPath $env:TEST_APK_ZIP
 $keytool=(Get-Command keytool.exe).Source
-$OutputEncoding=[Text.UTF8Encoding]::new($false)
-$report=$credential.GetNetworkCredential().Password | & $keytool -exportcert -rfc -keystore $env:TEST_APK_KEY -alias hello
-if ($LASTEXITCODE -or (($report -join '') -notmatch '-----BEGIN CERTIFICATE-----([a-zA-Z0-9+/=\s]+)-----END CERTIFICATE-----')) { throw 'Cannot open signing certificate. Check your keystore password.' }
-    $der=[Convert]::FromBase64String($Matches[1])
-    $fingerprint=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($der)).Replace('-','')
-Set-Content $env:TEST_APK_PIN $fingerprint -Encoding ASCII
+& $keytool -exportcert -keystore $env:TEST_APK_KEY -alias hello -storepass:env TESTPASSWORD -file test.cer
+if ($LASTEXITCODE) { throw 'Fixture export failed' }
+Set-Content $env:TEST_APK_PIN (Get-FileHash test.cer).Hash -Encoding ASCII
 node --test "$PSScriptRoot\test.mjs"
 if ($LASTEXITCODE) {throw 'Tests failed'}

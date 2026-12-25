@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readPassword,inspect,verifySigner,isNew,validateRun,validateArtifact,publish} from './release.mjs';
+import {verifyKey,readPassword,inspect,verifySigner,isNew,validateRun,validateArtifact,publish} from './release.mjs';
 import {mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -56,6 +56,7 @@ test('Windows real APK, two signatures and private draft to public publication s
   };
   const config={pin:env.TEST_APK_PIN,tools:env.TEST_APK_TOOLS,java:env.TEST_APK_JAVA,key:env.TEST_APK_KEY};
   const options={config,api,gh,root,ps:'powershell.exe',password:()=>readPassword('powershell.exe',env.TEST_APK_DIR)};
+  verifyKey(config,options.password());
   assert.match(publish(options),/Published build 20/);
   assert.match(publish(options),/Up to date/);
   assert.equal(uploads,1);assert.equal(current[0].draft,false);
