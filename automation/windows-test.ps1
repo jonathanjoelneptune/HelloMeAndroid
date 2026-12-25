@@ -27,7 +27,7 @@ if ($LASTEXITCODE) {throw 'Disposable signature failed'}
 Compress-Archive -Path Update.apk -DestinationPath $env:TEST_APK_ZIP
 $keytool=(Get-Command keytool.exe).Source
 $OutputEncoding=[Text.UTF8Encoding]::new($false)
-$report=$credential.GetNetworkCredential().Password | & $keytool -J-Duser.language=en -list -v -keystore $env:TEST_APK_KEY -alias hello
+$report=$credential.GetNetworkCredential().Password | & $keytool '-J-Duser.language=en' -list -v -keystore $env:TEST_APK_KEY -alias hello
 if ($LASTEXITCODE -or (($report -join ' ') -replace ':','') -notmatch 'SHA256\s+([0-9a-fA-F]{64})') { throw 'Key verification failed' }
 Set-Content $env:TEST_APK_PIN $Matches[1] -Encoding ASCII
 node --test "$PSScriptRoot\test.mjs"

@@ -128,7 +128,7 @@ export function readPassword(ps,root){return exec(ps,['-NoProfile','-NonInteract
     [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
     [Console]::WriteLine($c.GetNetworkCredential().Password)`]);
 }
-if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
+if(process.argv[1]&&resolve(process.argv[1]).toLowerCase()===fileURLToPath(import.meta.url).toLowerCase()){
   const root=here;
   const config=JSON.parse(read(join(root,'config.json')));
   const ps=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');

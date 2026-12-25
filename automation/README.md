@@ -1,0 +1,30 @@
+# Windows publisher
+
+Run once as the Windows user who created the existing APK signing key. Use Node 22+, GitHub CLI, Android Studio and Android SDK Build-Tools 35.0.0. The installer can install the GitHub CLI via winget. Complete browser sign-in with a GitHub account that can read the private source builds and publish this repository's releases. Do not paste GitHub credentials or passwords into chat.
+
+From this folder, using Windows PowerShell, run:
+
+~~~powershell
+.\Install.ps1
+~~~
+
+Read the preflight message. Type ENABLE only if recurring automatic publication is intended. Enter the existing keystore password at the hidden prompt. Do not create a new key. The installer checks the certificate against the existing fingerprint in the Windows profile's .hello-me folder. It registers HelloMeAndroid-Publisher and runs once immediately, at login and every 15 minutes while signed in. Do not install under another user. The installed code is a fixed copy in %LOCALAPPDATA%\HelloMeAndroid-Publisher. No code is pulled or executed from GitHub by the task.
+
+The password is stored in password.xml protected by Windows DPAPI for this Windows account and machine. Processes running as this user can still access it. Keep this Windows account secure. No keystore, password, machine credentials or GitHub token is included in the APK. Back up the original preview.p12 and preview.sha256 offline and store the password separately.
+
+## Trust and recovery
+
+Anyone able to change the trusted Android source branch can influence what this PC signs. Restrict write access and review changes to that branch. The publisher accepts only passing push builds from the configured repository, branch and workflow. It pins the workflow file digest, checks the artifact identity and SHA-256, verifies the input signature and package, enforces increasing build numbers and checks the final signing certificate. It uploads only Hello-me.apk to a draft release and verifies the uploaded digest before making the release latest. The publisher never publishes a keystore or deletes local vaults.
+
+A changed workflow, expired build, missing fingerprint, unexpected artifact, or interrupted draft stops publication. Inspect the GitHub release and task status. A draft left after failure needs review before publication or removal. Do not remove published releases to force a downgrade. If the pinned workflow changes, review that change and update the trusted publisher manually. Releases are visible according to this repository's visibility setting.
+
+~~~powershell
+.\Install.ps1 -Check
+.\Install.ps1 -Remove
+~~~
+
+Check shows the last status. Remove unregisters the task and deletes its encrypted password, leaving the original key and existing releases alone. Run Install.ps1 again to change the stored password or install a reviewed publisher update. For an immediate manual check after setup use:
+
+~~~powershell
+Start-ScheduledTask -TaskName HelloMeAndroid-Publisher
+~~~

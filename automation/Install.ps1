@@ -59,7 +59,7 @@ $keytool=Join-Path (Split-Path $java) 'keytool.exe'
 $oldEncoding=$OutputEncoding
 try {
     $OutputEncoding=[Text.UTF8Encoding]::new($false)
-    $report=$credential.GetNetworkCredential().Password | & $keytool -J-Duser.language=en -list -v -keystore $key -alias hello
+    $report=$credential.GetNetworkCredential().Password | & $keytool '-J-Duser.language=en' -list -v -keystore $key -alias hello
     if ($LASTEXITCODE -or (($report -join ' ') -replace ':','') -notmatch $expected) { throw 'Incorrect password or unexpected signing certificate. Nothing saved.' }
 } finally { $OutputEncoding=$oldEncoding }
 $credential | Export-Clixml -LiteralPath "$root\password.xml" -Force
