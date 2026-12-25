@@ -59,8 +59,11 @@ $keytool=Join-Path (Split-Path $java) 'keytool.exe'
 $oldEncoding=$OutputEncoding
 try {
     $OutputEncoding=[Text.UTF8Encoding]::new($false)
-    $report=$credential.GetNetworkCredential().Password | & $keytool '-J-Duser.language=en' -list -v -keystore $key -alias hello
-    if ($LASTEXITCODE -or (($report -join ' ') -replace ':','') -notmatch $expected) { throw 'Incorrect password or unexpected signing certificate. Nothing saved.' }
+    $report=$credential.GetNetworkCredential().Password | & $keytool -exportcert -rfc -keystore $key -alias hello
+    if ($LASTEXITCODE -or (($report -join '') -notmatch '-----BEGIN CERTIFICATE-----([a-zA-Z0-9+/=\s]+)-----END CERTIFICATE-----')) { throw 'Cannot open signing certificate. Check your keystore password.' }
+    $der=[Convert]::FromBase64String($Matches[1])
+    $fingerprint=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($der)).Replace('-','')
+    if ($fingerprint -ne $expected) { throw 'Unexpected signing certificate. Nothing saved.' }
 } finally { $OutputEncoding=$oldEncoding }
 $credential | Export-Clixml -LiteralPath "$root\password.xml" -Force
 $secure.Dispose()
