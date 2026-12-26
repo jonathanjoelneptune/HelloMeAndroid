@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Run as the user who signed the original APKs.
 [CmdletBinding()]
-param([switch]$Check,[switch]$Remove,[switch]$CheckNode,[switch]$RepairTask,[switch]$UseMain)
+param([switch]$Check,[switch]$Remove,[switch]$CheckNode,[switch]$RepairTask,[switch]$UseMain,[ValidateSet("HelloMePages","HelloMeAndroid")][string]$Pages)
 $ErrorActionPreference = 'Stop'
 $task = 'HelloMeAndroid-Publisher'
 $root = Join-Path $env:LOCALAPPDATA 'HelloMeAndroid-Publisher'
@@ -29,13 +29,22 @@ if ([int]$Matches[1] -lt 22) { throw "Found Node.js $nodeVersion. Install Node 2
 Write-Host "Node.js $nodeVersion verified."
 if ($CheckNode) { return }
  . "$PSScriptRoot\TaskAction.ps1"
-if ($UseMain) {
+if ($UseMain -or $Pages) {
     $existing = Get-ScheduledTask -TaskName $task -ErrorAction Stop
     if ($existing.State -eq 'Running') { throw 'Wait for publication to finish and retry.' }
     foreach ($name in 'config.json','password.xml','release.mjs') {
         if (!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) { throw 'Existing publisher required.' }
     }
-    $next = Join-Path $root 'main-preflight.mjs'
+    if ($Pages) {
+        Write-Host "Preparing signed public participant downloads in $Pages using your GitHub CLI account."
+        & $node "$PSScriptRoot\SetupPages.mjs" $Pages
+        if ($LASTEXITCODE) { throw 'Page setup is incomplete. The local APK signer was not replaced.' }
+        if ((Get-ScheduledTask -TaskName $task).State -eq 'Running') {
+            Start-Sleep -Seconds 20
+            if ((Get-ScheduledTask -TaskName $task).State -eq 'Running') { throw 'Wait for the current task to finish, then retry.' }
+        }
+    }
+    $next = Join-Path $root 'main-preflight.mjs' 
     Copy-Item -LiteralPath "$PSScriptRoot\release.mjs" -Destination $next -Force
     try {
         & $node $next --check

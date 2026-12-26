@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 const here=dirname(fileURLToPath(import.meta.url));
 const source='jonathanjoelneptune/hello-me', target='jonathanjoelneptune/HelloMeAndroid';
 const workflow=468220401, branch='main', sourceId=1509229905;
-const definition='2ad47e84c90c6b892acb17ed424f8588afa72bc3';
+const definition='3cd93e98fb6e9beab5334050532dfb2cb0e2f53d';
 const digest=data=>createHash('sha256').update(data).digest('hex');
 const check=(value,message)=>{if(!value)throw Error(message)};
 const safeNumber=x=>Number.isSafeInteger(x)&&x>0;

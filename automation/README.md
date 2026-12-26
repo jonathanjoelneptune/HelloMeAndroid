@@ -1,5 +1,9 @@
 # Windows publisher
 
+## Independent page updates
+
+For an enrolled PC run `git pull --ff-only` and `.\automation\Install.ps1 -Pages HelloMePages` from the distribution checkout. This creates a separate public download repository, adds a dedicated write deploy key, stores separate SSH and page signing credentials as Actions secrets in the private source repository and commits only the public verification key and destination there. Use the HelloMeAndroid destination only if you explicitly want the deploy key to have write access to your existing APK repository. The setup waits for the pinned Android workflow and reuses the existing signing account. Leave the console open. Future page pushes use only GitHub. Keep write access to the source and workflows restricted. To revoke page access, delete the deploy key in the destination and the two HELLO_PAGE secrets in the source. A new verification key requires an APK upgrade.
+
 Run once as the Windows user who created the existing APK signing key. Use Node 22+, GitHub CLI, Android Studio and Android SDK Build-Tools 35.0.0. The installer can install the GitHub CLI via winget. Complete browser sign-in with a GitHub account that can read the private source builds and publish this repository's releases. Do not paste GitHub credentials or passwords into chat.
 
 From this folder, using Windows PowerShell, run:

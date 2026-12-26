@@ -30,7 +30,7 @@ test('corruption and duplicate handling precede password access',()=>{
   const pin=join(root,'pin');writeFileSync(pin,'a'.repeat(64));
   let current=[],asked=false;
   const api=url=>url.endsWith('/HelloMeAndroid')?{id:1511683132,full_name:'jonathanjoelneptune/HelloMeAndroid',permissions:{push:true},visibility:'public'}:
-   url.includes('/runs?')?{workflow_runs:[run]}:url.includes('/contents/')?{sha:'2ad47e84c90c6b892acb17ed424f8588afa72bc3'}:url.endsWith('/artifacts')?{artifacts:[art]}:current;
+   url.includes('/runs?')?{workflow_runs:[run]}:url.includes('/contents/')?{sha:'3cd93e98fb6e9beab5334050532dfb2cb0e2f53d'}:url.endsWith('/artifacts')?{artifacts:[art]}:current;
   const options={root,api,gh:()=>Buffer.from('bad'),config:{pin},password:()=>{asked=true}};
   for(const status of ['queued','in_progress','completed']){
     const newer={...run,run_number:11,id:124,status,conclusion:status==='completed'?'failure':null};
@@ -54,7 +54,7 @@ test('Windows real APK, two signatures and private draft to public publication s
   const zip=readFileSync(env.TEST_APK_ZIP);
   let current=[],uploads=0;
   const api=url=>url.endsWith('/HelloMeAndroid')?{id:1511683132,full_name:'jonathanjoelneptune/HelloMeAndroid',permissions:{push:true},visibility:'public'}:
-    url.includes('/runs?')?{workflow_runs:[run]}:url.includes('/contents/')?{sha:'2ad47e84c90c6b892acb17ed424f8588afa72bc3'}:
+    url.includes('/runs?')?{workflow_runs:[run]}:url.includes('/contents/')?{sha:'3cd93e98fb6e9beab5334050532dfb2cb0e2f53d'}:
     url.endsWith('/artifacts')?{artifacts:[{...art,digest:hash(zip),size_in_bytes:zip.length}]}:url.endsWith('/latest')?current[0]:current;
   const gh=args=>{
     if(args[0]==='api')return zip;
@@ -72,4 +72,21 @@ test('Windows real APK, two signatures and private draft to public publication s
   assert.match(publish(options),/Up to date/);
   assert.equal(uploads,1);assert.equal(current[0].draft,false);
  }finally{rmSync(root,{recursive:true,force:true})}
+});
+
+import {credentials} from './SetupPages.mjs';
+import {createPrivateKey,createPublicKey,sign as signData,verify as verifyData} from 'node:crypto';
+test('independent page pin and deploy public keys match their separate credentials',()=>{
+ const pair=credentials();
+ const privateKey=createPrivateKey({key:Buffer.from(pair.signing,'base64'),format:'der',type:'pkcs8'});
+ const pin=createPublicKey({key:Buffer.from(pair.key,'base64'),format:'der',type:'spki'});
+ const bytes=Buffer.from('page manifest');
+ const signature=signData('sha256',bytes,privateKey);
+ assert(verifyData('sha256',bytes,pin,signature));
+ assert(!verifyData('sha256',Buffer.from('changed'),pin,signature));
+ const deploy=createPublicKey(Buffer.from(pair.deploy,'base64')).export({format:'jwk'});
+ const ssh=Buffer.from(pair.ssh.split(' ')[1],'base64');
+ assert(ssh.subarray(-384).equals(Buffer.from(deploy.n,'base64url')));
+ assert.equal(pin.asymmetricKeyType,'ec');
+ assert.equal(deploy.kty,'RSA');
 });
