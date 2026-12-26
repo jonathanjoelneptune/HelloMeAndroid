@@ -3,17 +3,45 @@ import {spawnSync} from 'node:child_process';
 import {generateKeyPairSync} from 'node:crypto';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
-import {resolve} from 'node:path';
+import {resolve,join,isAbsolute,basename} from 'node:path';
+import {readFileSync,existsSync} from 'node:fs';
 const owner='jonathanjoelneptune', source=owner+'/hello-me';
 const definition='3cd93e98fb6e9beab5334050532dfb2cb0e2f53d';
 const check=(ok,message)=>{if(!ok)throw Error(message)};
-function gh(args,input,allow404=false){
-  const result=spawnSync('gh',args,{encoding:'utf8',input,windowsHide:true,timeout:60000,
+export function cliPath(){
+  if(process.platform!=='win32')return 'gh';
+  const local=process.env.LOCALAPPDATA;
+  if(local){
+    const config=join(local,'HelloMeAndroid-Publisher','config.json');
+    if(existsSync(config)){
+      const {gh}=JSON.parse(readFileSync(config,'utf8').replace(/^\uFEFF/,''));
+      if(gh&&isAbsolute(gh)&&basename(gh).toLowerCase()==='gh.exe'&&existsSync(gh))return gh;
+    }
+  }
+  for(const folder of [process.env.ProgramFiles,process.env.ProgramW6432,local&&join(local,'Programs')]){
+    if(!folder)continue;
+    const path=join(folder,'GitHub CLI','gh.exe');
+    if(existsSync(path))return path;
+  }
+  return 'gh.exe';
+}
+export function runCli(executable,args,input,allow404=false){
+  const result=spawnSync(executable,args,{encoding:'utf8',input,windowsHide:true,timeout:60000,
     env:{...process.env,GH_HOST:'github.com',GH_PROMPT_DISABLED:'1',GH_DEBUG:''}});
+  const label='GitHub CLI '+args.slice(0,2).join(' ');
+  if(result.error){
+    const why=result.error.code||'unknown error';
+    throw Error(label+' could not run ('+why+'). '+(why==='ENOENT'?'Cannot find GitHub CLI. Check the installation of gh.exe.':why==='ETIMEDOUT'?'The request timed out. Check your connection.':'Check Windows permissions to run GitHub CLI.'));
+  }
   if(allow404 && result.status!==0 && result.stderr?.includes('HTTP 404'))return null;
-  if(result.status!==0)throw Error('GitHub CLI failed at '+args.slice(0,2).join(' ')+'. '+(input?'Check repository administration and Actions secret permissions.':(result.stderr||'').trim().slice(0,220)));
+  if(result.status!==0){
+    const reason=input?'Check repository administration and Actions secret permissions.':
+      (result.stderr||'').trim().slice(0,220)||'No diagnostic output. Check GitHub CLI sign-in and connectivity.';
+    throw Error(label+' failed (exit '+(result.status??result.signal)+'). '+reason);
+  }
   return result.stdout.trim();
 }
+const gh=(...args)=>runCli(cliPath(),...args);
 function api(path,body=null,allow404=false){
   const args=['api',path];
   if(body)args.push('--method',path.includes('/contents/')?'PUT':'POST','--input','-');
@@ -41,6 +69,7 @@ export function credentials(){
 }
 async function setup(repo){
   check(['HelloMeAndroid','HelloMePages'].includes(repo),'Specify the approved destination.');
+  console.log(gh(['--version']).split('\n')[0]);
   check(api('user').login.toLowerCase()===owner,'Use the GitHub account that owns Hello, me.');
   const root='repos/'+source;
   check(api(root).id===1509229905,'Unexpected source repository');

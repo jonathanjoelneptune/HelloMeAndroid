@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {verifyKey,readPassword,inspect,verifySigner,isNew,validateRun,validateArtifact,publish} from './release.mjs';
-import {mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -74,7 +74,7 @@ test('Windows real APK, two signatures and private draft to public publication s
  }finally{rmSync(root,{recursive:true,force:true})}
 });
 
-import {credentials} from './SetupPages.mjs';
+import {credentials,runCli,cliPath} from './SetupPages.mjs';
 import {createPrivateKey,createPublicKey,sign as signData,verify as verifyData} from 'node:crypto';
 test('independent page pin and deploy public keys match their separate credentials',()=>{
  const pair=credentials();
@@ -89,4 +89,25 @@ test('independent page pin and deploy public keys match their separate credentia
  assert(ssh.subarray(-384).equals(Buffer.from(deploy.n,'base64url')));
  assert.equal(pin.asymmetricKeyType,'ec');
  assert.equal(deploy.kty,'RSA');
+});
+
+test('setup reports missing executable and blank exit without disclosing input',()=>{
+ assert.throws(()=>runCli(join(tmpdir(),'no-such-hello-gh.exe'),['api','user']),/ENOENT/);
+ assert.throws(()=>runCli(process.execPath,['-e','process.exit(17)']),/exit 17.*No diagnostic output/);
+ assert.throws(()=>runCli(process.execPath,['-e','process.stdin.pipe(process.stderr).on("finish",()=>{}); process.exitCode=2'],'test-sensitive-value'),
+  e=>!e.message.includes('test-sensitive-value')&&e.message.includes('exit 2'));
+});
+test('Windows setup uses the publisher CLI with PATH missing',{skip:process.platform!=='win32'},()=>{
+ const root=mkdtempSync(join(tmpdir(),'Hello Me CLI '));
+ const oldLocal=process.env.LOCALAPPDATA,oldPath=process.env.Path;
+ try{
+   const cli=runCli('where.exe',['gh.exe']).split(/\r?\n/)[0];
+   const dir=join(root,'HelloMeAndroid-Publisher');
+   mkdirSync(dir);
+   writeFileSync(join(dir,'config.json'),'\uFEFF'+JSON.stringify({gh:cli}));
+   process.env.LOCALAPPDATA=root;
+   process.env.Path=process.env.SystemRoot+'\\System32';
+   assert.equal(cliPath(),cli);
+   assert.match(runCli(cliPath(),['--version']),/gh version/);
+ }finally{process.env.LOCALAPPDATA=oldLocal;process.env.Path=oldPath;rmSync(root,{recursive:true,force:true})}
 });
