@@ -53,3 +53,18 @@ if ($LASTEXITCODE -eq 0) {
 This builds a small Windows application with the built-in .NET Framework compiler and changes only the scheduled action. It keeps the triggers, retry settings, account, stored password, signing key and installed release script. The repair does not publish an APK. New installs use the same launcher.
 
 The launcher starts Node without a console, waits for it to finish and passes its exit code to Task Scheduler. The process remains visible in Task Manager. After the next scheduled check, use `.\automation\Install.ps1 -Check` to inspect status.txt. A successful run has LastTaskResult 0. Launcher codes 2, 3 and 4 indicate a missing Node executable, missing release.mjs or a launch error respectively.
+
+## Run history
+
+Update the installed copy with `.\Install.ps1 -UseMain` from this folder after pulling the changes. The preflight does not count as a scheduled run. The update starts one check and preserves the task settings. If you have not installed the windowless launcher yet, use `.\Install.ps1 -RepairTask` before updating.
+
+Double-click View-Publisher-Log.cmd to see the last 20 runs and the current schedule. PowerShell alternatives from the repository root include:
+
+```powershell
+.\automation\Install.ps1 -Check -Count 50
+.\automation\Install.ps1 -SignedOnly -Count 10
+```
+
+Started, Signed, Published and Next use local time. Next is the scheduler's next trigger at the end of the check, when available. The live schedule appears at the top. The last status.txt line retains its UTC timestamp. Build is the candidate, Signed means the PC verified its signature, and Published means GitHub confirmed the public release and matching digest. SourceRun is the GitHub Actions run ID. A signed build can still fail to publish.
+
+Monthly runs-YYYY-MM.jsonl files live under %LOCALAPPDATA%\HelloMeAndroid-Publisher. Each run has a unique ID and appends checkpoints at start, verified signing, verified publication and finish. The viewer combines them. No history is reconstructed before installation. A missing finish can indicate interruption. Failures before Node starts appear only in Task Scheduler. Files stay local until deleted. Logging is best effort and does not gate publication.

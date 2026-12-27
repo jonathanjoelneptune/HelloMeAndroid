@@ -57,3 +57,16 @@ process.exitCode=$code;
     if ((Get-Content "$testRoot\status.txt" -Raw) -ne "ran $code") { throw 'Missing status' }
 }
 Write-Host 'Windowless publisher verified, including success and failure exit codes'
+
+. "$PSScriptRoot\History.ps1"
+$file = Join-Path $testRoot 'runs-2026-12.jsonl'
+@'
+{"id":"one","started":"2026-12-27T01:02:03.000Z","stage":"Checking"}
+{"id":"one","started":"2026-12-27T01:02:03.000Z","stage":"Published","signed":"2026-12-27T01:02:04.000Z","published":"2026-12-27T01:02:10.000Z","finished":"2026-12-27T01:02:11.000Z","build":112,"next":"2026-12-27T01:17:03.000Z"}
+{"id":"two","started":"2026-12-27T01:17:03.000Z","stage":"Up to date","finished":"2026-12-27T01:17:05.000Z"}
+'@ | Set-Content $file -Encoding UTF8
+$rows = @(Get-HelloPublisherHistory -Root $testRoot)
+if ($rows.Count -ne 2 -or $rows[0].Result -ne 'Up to date' -or $rows[1].Next -eq '-') {throw 'Missing history'}
+$signed = @(Get-HelloPublisherHistory -Root $testRoot -SignedOnly)
+if ($signed.Count -ne 1 -or $signed[0].Build -ne 112 -or $signed[0].Published -eq '-') {throw 'Signed filter failed'}
+Write-Host 'Publisher history and signed-only view verified'

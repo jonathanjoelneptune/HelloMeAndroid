@@ -1,8 +1,8 @@
 // Only the installed copy of this file runs on the signing PC.
 // GitHub supplies data and APK bytes, never signer code.
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {readFileSync,writeFileSync,existsSync,mkdtempSync,rmSync,renameSync} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
+import {appendFileSync,readFileSync,writeFileSync,existsSync,mkdtempSync,rmSync,renameSync} from 'node:fs';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -76,14 +76,61 @@ export function isNew(code,latest,previous){
   check(Number.isSafeInteger(previous)&&previous>=0,'Invalid local state');
   return code>Math.max(latest,previous);
 }
-export function publish({api,gh,config,root,ps,password,checkOnly=false}){
+// Query the registered trigger. Sleep, manual starts and retries can put the
+// next scheduled check at a different time from "now plus 15 minutes".
+function nextCheck(ps){
+  if(process.platform!=='win32')return null;
+  const result=spawnSync(ps,['-NoProfile','-NonInteractive','-Command',`
+    $ErrorActionPreference='Stop'
+    $t=(Get-ScheduledTaskInfo -TaskName 'HelloMeAndroid-Publisher').NextRunTime
+    if($t -gt (Get-Date)){ $t.ToUniversalTime().ToString('o') }`],
+    {windowsHide:true,timeout:10000,encoding:'utf8'});
+  const time=Date.parse(result.stdout?.trim());
+  return result.status===0&&Number.isFinite(time)?new Date(time).toISOString():null;
+}
+
+// Append checkpoints so a terminated task still leaves evidence. Only fixed
+// fields are allowed. Never persist command output or exception text here.
+export function trackedPublish(options,getNext=nextCheck){
+  const {root,ps,checkOnly}=options;
+  if(checkOnly)return publish({...options,config:options.loadConfig?.()??options.config});
+  const start=new Date(),month=start.toISOString().slice(0,7);
+  const record={id:randomUUID(),started:start.toISOString(),next:null,build:null,sourceRun:null,
+    signed:null,published:null,finished:null,stage:'Checking'};
+  const save=()=>{
+    try{
+      appendFileSync(join(root,'runs-'+month+'.jsonl'),JSON.stringify(record)+'\n','utf8');
+    }catch{console.warn('Publisher history could not be written. Check folder permissions and space.')}
+  };
+  save();
+  try{
+    const message=publish({...options,config:options.loadConfig?.()??options.config,progress(stage,build,sourceRun){
+      record.stage=stage;
+      if(safeNumber(build))record.build=build;
+      if(safeNumber(sourceRun))record.sourceRun=sourceRun;
+      if(stage==='Signed'){record.signed=new Date().toISOString();save();}
+      if(stage==='Published'&&!record.published){record.published=new Date().toISOString();save();}
+    }});
+    return message;
+  }catch(error){
+    record.stage=record.published?'Published, receipt failed':'Failed during '+record.stage.toLowerCase();
+    throw error;
+  }finally{
+    record.finished=new Date().toISOString();
+    try{record.next=getNext(ps);}catch{record.next=null;}
+    save();
+  }
+}
+export function publish({api,gh,config,root,ps,password,checkOnly=false,progress=()=>{}}){
   const remote=api('repos/'+target);
   check(remote.full_name===target&&remote.id===1511683132&&remote.permissions?.push,'Wrong distribution repository or missing write access');
   const newest=()=>api('repos/'+source+'/actions/workflows/'+workflow+'/runs?branch='+branch+'&event=push&per_page=20')
       .workflow_runs.sort((a,b)=>b.run_number-a.run_number)[0];
   const run=newest();
   check(run,'No main Android workflow found');
+  progress('Build validation',run.run_number*2,run.id);
   if(run.status!=='completed'){
+    progress('Waiting for build');
     check(!checkOnly,'Wait for the latest main Android build to finish');
     return 'Waiting for main build '+(run.run_number*2);
   }
@@ -99,7 +146,11 @@ export function publish({api,gh,config,root,ps,password,checkOnly=false}){
   const published=releases.filter(x=>!x.draft&&!x.prerelease);
   const latest=Math.max(0,...published.map(x=>Number(/^android-build-(\d+)$/.exec(x.tag_name)?.[1]??0)));
   check(api('repos/'+source+'/contents/'+run.path+'?ref='+run.head_sha).sha===definition,'Workflow changed. Review before signing');
-  if(!isNew(code,latest,old.build))return 'Up to date. Latest main build '+code;
+  if(!isNew(code,latest,old.build)){
+    progress('Up to date');
+    return 'Up to date. Latest main build '+code;
+  }
+  progress('Artifact checks');
   const tag='android-build-'+code;
   check(!releases.some(r=>r.tag_name===tag),'Existing draft or incomplete release. Review it before retrying');
   const assets=api('repos/'+source+'/actions/runs/'+run.id+'/artifacts').artifacts.filter(a=>a.name==='Hello-me-disposable-preview');
@@ -115,7 +166,10 @@ export function publish({api,gh,config,root,ps,password,checkOnly=false}){
     const zip=join(temp,'source.zip'),apk=join(temp,'Update.apk'),out=join(temp,'Hello-me.apk');
     writeFileSync(zip,bytes);extract(ps,zip,apk);
     stillCurrent();
+    progress('Signing');
     const version=sign(config,apk,out,code,pin,password);
+    progress('Signed');
+    progress('Publication');
     const hash=digest(readFileSync(out));
     const notes=join(temp,'release.md');
     writeFileSync(notes,['**Download Hello-me.apk under Assets.** Open it and choose Update. Keep your existing installation.',
@@ -130,6 +184,7 @@ export function publish({api,gh,config,root,ps,password,checkOnly=false}){
     gh(['release','edit',tag,'--repo',target,'--draft=false','--latest']);
     const latestRelease=api('repos/'+target+'/releases/latest');
     check(latestRelease.tag_name===tag&&latestRelease.assets[0]?.digest==='sha256:'+hash,'Check latest release after upload');
+    progress('Published');
     const receipt={build:code,sha256:hash,commit:run.head_sha,run:run.id};
     writeFileSync(join(temp,'receipt'),JSON.stringify(receipt));renameSync(join(temp,'receipt'),state);
     return 'Published build '+code+' to '+target+' ('+remote.visibility+')';
@@ -149,18 +204,20 @@ export function readPassword(ps,root,file='password.xml'){return exec(ps,['-NoPr
 }
 if(process.argv[1]&&resolve(process.argv[1]).toLowerCase()===fileURLToPath(import.meta.url).toLowerCase()){
   const root=here;
-  const config=JSON.parse(read(join(root,'config.json')));
+  let config;
   const ps=join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
   process.env.GH_HOST='github.com';process.env.GH_PROMPT_DISABLED='1';
   const gh=args=>exec(config.gh,args);
   const api=path=>JSON.parse(gh(['api',path]).toString());
   const password=()=>readPassword(ps,root);
   try{
+    const loadConfig=()=>config=JSON.parse(read(join(root,'config.json')));
     if(process.argv.includes('--verify-key')){
+      loadConfig();
       verifyKey(config,readPassword(ps,root,'pending.xml'));
       console.log('Verified signing credential and certificate');process.exit(0);
     }
-    const message=publish({api,gh,config,root,ps,password,checkOnly:process.argv.includes('--check')});
+    const message=trackedPublish({api,gh,loadConfig,root,ps,password,checkOnly:process.argv.includes('--check')});
     writeFileSync(join(root,'status.txt'),new Date().toISOString()+' '+message+'\n');console.log(message);
   }catch(e){
     writeFileSync(join(root,'status.txt'),new Date().toISOString()+' '+e.message+'\n');

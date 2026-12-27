@@ -1,6 +1,6 @@
 # Windows PowerShell 5.1. Run as the user who signed the original APKs.
 [CmdletBinding()]
-param([switch]$Check,[switch]$Remove,[switch]$CheckNode,[switch]$RepairTask,[switch]$UseMain,[ValidateSet("HelloMePages","HelloMeAndroid")][string]$Pages)
+param([switch]$Check,[switch]$SignedOnly,[ValidateRange(1,10000)][int]$Count=20,[switch]$Remove,[switch]$CheckNode,[switch]$RepairTask,[switch]$UseMain,[ValidateSet("HelloMePages","HelloMeAndroid")][string]$Pages)
 $ErrorActionPreference = 'Stop'
 $task = 'HelloMeAndroid-Publisher'
 $root = Join-Path $env:LOCALAPPDATA 'HelloMeAndroid-Publisher'
@@ -13,9 +13,9 @@ if ($Remove) {
     Write-Host 'Publisher stopped. Keystore and published APKs retained.'
     return
 }
-if ($Check) {
-    Get-ScheduledTask -TaskName $task | Select-Object TaskName,State
-    Get-Content -LiteralPath "$root\status.txt"
+if ($Check -or $SignedOnly -or $PSBoundParameters.ContainsKey('Count')) {
+    . "$PSScriptRoot\History.ps1"
+    Show-HelloPublisherHistory -Root $root -TaskName $task -Count $Count -SignedOnly:$SignedOnly
     return
 }
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) { throw 'Windows is required.' }

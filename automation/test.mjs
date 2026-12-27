@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {verifyKey,readPassword,inspect,verifySigner,isNew,validateRun,validateArtifact,publish} from './release.mjs';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
+import {verifyKey,readPassword,inspect,verifySigner,isNew,validateRun,validateArtifact,publish,trackedPublish} from './release.mjs';
+import {mkdirSync,mkdtempSync,readdirSync,rmSync,writeFileSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -68,8 +68,18 @@ test('Windows real APK, two signatures and private draft to public publication s
   const config={pin:env.TEST_APK_PIN,tools:env.TEST_APK_TOOLS,java:env.TEST_APK_JAVA,key:env.TEST_APK_KEY};
   const options={config,api,gh,root,ps:'powershell.exe',password:()=>readPassword('powershell.exe',env.TEST_APK_DIR)};
   verifyKey(config,options.password());
-  assert.match(publish(options),/Published build 20/);
-  assert.match(publish(options),/Up to date/);
+  const next=()=>new Date(Date.now()+900000).toISOString();
+  assert.throws(()=>trackedPublish({...options,gh:args=>{
+    if(args[0]==='release')throw Error('test-upload-secret');
+    return gh(args);
+  }},next),/test-upload-secret/);
+  assert.match(trackedPublish(options,next),/Published build 20/);
+  assert.match(trackedPublish(options,next),/Up to date/);
+  const [failed,success,noop]=history(root);
+  assert(failed.signed&&!failed.published&&failed.stage==='Failed during publication');
+  assert(success.signed&&success.published&&success.stage==='Published'&&success.build===20);
+  assert(noop.finished&&!noop.signed&&!noop.published&&noop.stage==='Up to date');
+  assert(!JSON.stringify(failed).includes('test-upload-secret'));
   assert.equal(uploads,1);assert.equal(current[0].draft,false);
  }finally{rmSync(root,{recursive:true,force:true})}
 });
@@ -110,4 +120,31 @@ test('Windows setup uses the publisher CLI with PATH missing',{skip:process.plat
    assert.equal(cliPath(),cli);
    assert.match(runCli(cliPath(),['--version']),/gh version/);
  }finally{process.env.LOCALAPPDATA=oldLocal;process.env.Path=oldPath;rmSync(root,{recursive:true,force:true})}
+});
+
+function history(root){
+ const rows=new Map();
+ for(const file of readdirSync(root).filter(x=>x.endsWith('.jsonl')).sort()){
+   for(const line of readFileSync(join(root,file),'utf8').trim().split('\n')){
+     const row=JSON.parse(line);rows.set(row.id,row);
+   }
+ }
+ return [...rows.values()];
+}
+test('run history tracks pending checks, failures and actual scheduler times without secrets',()=>{
+ const root=mkdtempSync(join(tmpdir(),'history '));
+ try{
+  const next='2027-01-02T01:04:05.000Z';
+  const api=url=>url.includes('/runs?')?{workflow_runs:[{...run,status:'queued'}]}:
+    {id:1511683132,full_name:'jonathanjoelneptune/HelloMeAndroid',permissions:{push:true}};
+  assert.match(trackedPublish({api,root},()=>next),/Waiting/);
+  assert.throws(()=>trackedPublish({root,loadConfig(){throw Error('private-token')}},()=>{throw Error('no scheduler')}),/private-token/);
+  const [waiting,failed]=history(root);
+  assert.equal(waiting.build,20);assert.equal(waiting.next,next);
+  assert.equal(waiting.sourceRun,123);assert.equal(waiting.signed,null);
+  assert(failed.started&&failed.finished&&!failed.next&&!failed.published);
+  assert(!JSON.stringify(failed).includes('private-token'));
+  assert.throws(()=>trackedPublish({root,api,checkOnly:true}),/Wait for/);
+  assert.equal(history(root).length,2);
+ }finally{rmSync(root,{recursive:true,force:true})}
 });
