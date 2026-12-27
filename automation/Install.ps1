@@ -59,11 +59,9 @@ if ($RepairTask) {
     $existing = Get-ScheduledTask -TaskName $task -ErrorAction Stop
     if ($existing.State -eq 'Running') { throw 'Wait for the publisher to finish, then retry.' }
     if (!(Test-Path "$root\password.xml") -or !(Test-Path "$root\release.mjs")) { throw 'Run the initial installation first.' }
-    $settings=$existing.Settings
-    $settings.RestartCount=2
-    $settings.RestartInterval='PT1M'
-    Set-ScheduledTask -TaskName $task -Action (New-HelloPublisherAction -Root $root) -Settings $settings | Out-Null
-    Write-Host 'Updated the launcher and retry policy. Existing signing key, password and triggers kept.'
+    $action = New-HelloPublisherAction -Root $root
+    Set-ScheduledTask -TaskName $task -Action $action -ErrorAction Stop | Out-Null
+    Write-Host 'Windowless publisher installed. Existing signing key, password, account, settings and triggers kept.'
     Get-ScheduledTaskInfo -TaskName $task | Select-Object LastRunTime,LastTaskResult,NextRunTime
     return
 }

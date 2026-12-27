@@ -39,8 +39,21 @@ $env:LOCALAPPDATA=$dir
 $testRoot=Join-Path $dir 'HelloMeAndroid-Publisher'
 New-Item -ItemType Directory -Force $testRoot | Out-Null
 @{node=(Get-Command node.exe).Source} | ConvertTo-Json | Set-Content "$testRoot\config.json" -Encoding UTF8
-Set-Content "$testRoot\release.mjs" 'process.exit(42)' -Encoding ASCII
 $action=New-HelloPublisherAction -Root $testRoot
-$child=Start-Process -FilePath $action.Execute -ArgumentList $action.Arguments -WorkingDirectory $action.WorkingDirectory -Wait -PassThru
-if ($child.ExitCode -ne 42) { throw "Wrong publisher exit code $($child.ExitCode)" }
-Write-Host 'Hidden publisher command verified'
+$bytes=[IO.File]::ReadAllBytes($action.Execute)
+$pe=[BitConverter]::ToInt32($bytes,0x3c)
+if ([BitConverter]::ToUInt16($bytes,$pe+24+68) -ne 2) { throw 'Launcher has a console subsystem' }
+foreach ($code in 42,0) {
+    @"
+import {writeFileSync} from 'node:fs';
+if(process.stdout.isTTY || process.stderr.isTTY || process.stdin.isTTY) process.exit(77);
+writeFileSync('status.txt','ran $code');
+process.stdout.write('x'.repeat(100000));
+process.stderr.write('y'.repeat(100000));
+process.exitCode=$code;
+"@ | Set-Content "$testRoot\release.mjs" -Encoding ASCII
+    $child=Start-Process -FilePath $action.Execute -ArgumentList $action.Arguments -WorkingDirectory $action.WorkingDirectory -Wait -PassThru
+    if ($child.ExitCode -ne $code) { throw "Wrong publisher exit code $($child.ExitCode)" }
+    if ((Get-Content "$testRoot\status.txt" -Raw) -ne "ran $code") { throw 'Missing status' }
+}
+Write-Host 'Windowless publisher verified, including success and failure exit codes'

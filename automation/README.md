@@ -39,6 +39,17 @@ Check shows the last status. Remove unregisters the task and deletes its encrypt
 Start-ScheduledTask -TaskName HelloMeAndroid-Publisher
 ~~~
 
-## Interrupted windows
+## Windowless scheduled checks
 
-For an existing direct Node task that exits with 0xC000013A, run .\Install.ps1 -RepairTask when the task is idle. This switches the existing job to a hidden Windows PowerShell launcher and adds two one-minute retries. It preserves the triggers, local signing credential and keystore. It does not start a publication. A healthy scheduled run ends with LastTaskResult 0 and updates status.txt.
+For an existing publisher, run this once from the distribution checkout as the same signing user when the task is idle.
+
+```powershell
+git pull --ff-only
+if ($LASTEXITCODE -eq 0) {
+    powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\automation\Install.ps1 -RepairTask
+}
+```
+
+This builds a small Windows application with the built-in .NET Framework compiler and changes only the scheduled action. It keeps the triggers, retry settings, account, stored password, signing key and installed release script. The repair does not publish an APK. New installs use the same launcher.
+
+The launcher starts Node without a console, waits for it to finish and passes its exit code to Task Scheduler. The process remains visible in Task Manager. After the next scheduled check, use `.\automation\Install.ps1 -Check` to inspect status.txt. A successful run has LastTaskResult 0. Launcher codes 2, 3 and 4 indicate a missing Node executable, missing release.mjs or a launch error respectively.
